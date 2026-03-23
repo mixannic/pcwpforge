@@ -1,0 +1,213 @@
+// PC Wallpaper Forge - Prisma Schema
+// Database for wallpaper catalog with CMS
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// Admin Sessions (server-side, no cookies)
+model AdminSession {
+  id           String   @id @default(cuid())
+  token        String   @unique
+  adminId      String
+  createdAt    DateTime @default(now())
+  expiresAt    DateTime
+  admin        Admin    @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  
+  @@index([token])
+  @@index([adminId])
+}
+
+// Administrator
+model Admin {
+  id           String        @id @default(cuid())
+  username     String        @unique
+  passwordHash String
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  sessions     AdminSession[]
+}
+
+// Categories (hierarchical: Wallpapers/Type/Category)
+model Category {
+  id          String      @id @default(cuid())
+  name        String
+  slug        String      @unique
+  description String?
+  parentId    String?
+  parent      Category?   @relation("CategoryTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children    Category[]  @relation("CategoryTree")
+  wallpapers  Wallpaper[]
+  isNsfw      Boolean     @default(false)
+  order       Int         @default(0)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  
+  @@index([slug])
+  @@index([parentId])
+  @@index([isNsfw])
+}
+
+// Tags
+model Tag {
+  id         String        @id @default(cuid())
+  name       String        @unique
+  slug       String        @unique
+  isNsfw     Boolean       @default(false)
+  usageCount Int           @default(0)
+  wallpapers WallpaperTag[]
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+  
+  @@index([slug])
+  @@index([isNsfw])
+  @@index([usageCount])
+}
+
+// Wallpapers
+model Wallpaper {
+  id            String        @id @default(cuid())
+  title         String
+  slug          String        @unique
+  description   String?
+  filename      String        // Original filename
+  filePath      String        // Path to image file
+  metadataPath  String?       // Path to metadata .txt file
+  thumbnail     String?       // Thumbnail path
+  
+  // Dimensions
+  width         Int
+  height        Int
+  fileSize      Int           // in bytes
+  
+  // Type
+  type          WallpaperType // desktop or mobile
+  
+  // Rating (average)
+  averageRating Float         @default(0)
+  totalRatings  Int           @default(0)
+  totalStars    Int           @default(0) // Sum of all ratings
+  
+  // Views & Downloads
+  viewCount     Int           @default(0)
+  downloadCount Int           @default(0)
+  
+  // NSFW
+  isNsfw        Boolean       @default(false)
+  
+  // Relations
+  categoryId    String
+  category      Category      @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  tags          WallpaperTag[]
+  ratings       Rating[]
+  
+  // Metadata from .txt file
+  author        String?
+  source        String?
+  colorPalette  String?       // JSON array of colors
+  
+  isActive      Boolean       @default(true)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  
+  @@index([slug])
+  @@index([type])
+  @@index([isNsfw])
+  @@index([categoryId])
+  @@index([averageRating])
+  @@index([downloadCount])
+  @@index([viewCount])
+  @@index([isActive])
+}
+
+// Wallpaper-Tags relation
+model WallpaperTag {
+  wallpaperId String
+  tagId       String
+  wallpaper   Wallpaper @relation(fields: [wallpaperId], references: [id], onDelete: Cascade)
+  tag         Tag       @relation(fields: [tagId], references: [id], onDelete: Cascade)
+  
+  @@id([wallpaperId, tagId])
+  @@index([wallpaperId])
+  @@index([tagId])
+}
+
+// Ratings (anonymous, stored by session)
+model Rating {
+  id          String    @id @default(cuid())
+  wallpaperId String
+  wallpaper   Wallpaper @relation(fields: [wallpaperId], references: [id], onDelete: Cascade)
+  sessionId   String    // Anonymous session identifier
+  rating      Int       // 1-5 stars
+  createdAt   DateTime  @default(now())
+  
+  @@unique([wallpaperId, sessionId])
+  @@index([wallpaperId])
+  @@index([sessionId])
+}
+
+// Site Settings (managed by CMS)
+model Setting {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  value     String   // JSON string for complex values
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@index([key])
+}
+
+// Theme presets
+model Theme {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  slug      String   @unique
+  cssVars   String   // JSON string with CSS variables
+  isDefault Boolean  @default(false)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@index([slug])
+  @@index([isDefault])
+  @@index([isActive])
+}
+
+// User Sessions for rating (server-side)
+model UserSession {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+  settings  String?  // JSON string for user preferences
+  
+  @@index([token])
+}
+
+enum WallpaperType {
+  DESKTOP
+  MOBILE
+  BOTH
+}
+
+// Footer Pages (About, Contact, Privacy, Terms)
+model FooterPage {
+  id        String   @id @default(cuid())
+  key       String   @unique // 'about', 'contact', 'privacy', 'terms'
+  title     String
+  titleRu   String?
+  content   String   // HTML content
+  contentRu String?  // HTML content in Russian
+  isActive  Boolean  @default(true)
+  order     Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([key])
+  @@index([isActive])
+}
